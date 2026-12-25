@@ -1,5 +1,6 @@
 // Server-Verwaltung: kleine Website zum Steuern der Docker-Container (Bot, Mail ...). Anmeldung mit Discord, nur ADMIN_IDS.
 // Läuft selbst im Container mit dem Docker-Socket. Ohne Abhängigkeiten, nur Node.
+import { lookup } from 'node:dns/promises';
 import { createServer, request } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -153,8 +154,18 @@ async function domainApi(req, res, path, who) {
     const name = parseName(b.name), label = String(b.label ?? '').trim().slice(0, 40);
     if (!name || name === '@' || !label) return send(res, 400, { error: 'Bitte eine Subdomain (a-z, 0-9, Bindestrich) und einen Namen angeben.' });
     if (sites.get(name) || name === 'www') return send(res, 409, { error: 'Diese Adresse gibt es schon.' });
-    audit(who, `domain neu ${name}`);
-    return send(res, 200, { ok: true, domain: await sites.add(name, label) });
+    if (!String(b.repo ?? '').trim()) { audit(who, `domain neu ${name}`); return send(res, 200, { ok: true, domain: await sites.add(name, label) }); }
+    const o = { repo: parseRepo(b.repo), branch: parseBranch(b.branch || 'main'), port: parsePort(b.port) };
+    if (!o.repo || !o.branch || !o.port) return send(res, 400, { error: 'Bitte „Besitzer/Name“ (oder die GitHub-Adresse), einen gültigen Branch und einen Port angeben.' });
+    if (sites.busy()) return send(res, 409, { error: 'Es wird gerade eine Domain umgestellt. Bitte warte, bis das fertig ist.' });
+    audit(who, `domain neu ${name} → ${o.repo}@${o.branch}`);
+    try {
+      const output = await sites.create(name, label, o), domain = sites.get(name);
+      return send(res, 200, { ok: true, domain, dns: await lookup(domain.hosts[0]).then(() => true, () => false), output: output.slice(-4000) });
+    } catch (e) {
+      audit(who, `domain ${name} Fehler: ${e.message}`);
+      return send(res, e.status ?? 200, { ok: false, domain: sites.get(name), error: e.message, output: (e.log ?? [e.message]).join('\n').slice(-4000) });
+    }
   }
   const m = path.match(/^\/api\/domains\/([a-z0-9@-]+)\/(connect|release)$/), d = m && sites.get(m[1]);
   if (!d) return send(res, 404, { error: 'Diese Domain gibt es nicht.' });

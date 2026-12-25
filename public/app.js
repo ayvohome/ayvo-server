@@ -273,7 +273,7 @@ function showResult(ok, title, r) { $('#out-title').textContent = title; $('#out
 function domainList() {
   const own = S.doms.filter((d) => !d.shared && !(d.extra && !d.own)).length, live = S.doms.filter((d) => !(d.extra && !d.own));
   return [h('header', { className: 'page-h' }, h('div', {}, h('h1', {}, 'Domains'), h('p', {}, 'Jede Adresse steht für sich. Ohne eigenes Repository liefert sie der gemeinsame Bot aus.')),
-    h('button', { className: 'btn btn-primary', type: 'button', onclick: () => { $('#add-host').textContent = `Subdomain von ${S.domain}`; $('#add-form').reset(); $('#add').showModal(); } }, icon('plus'), 'Subdomain')),
+    h('button', { className: 'btn btn-primary', type: 'button', onclick: openAdd }, icon('plus'), 'Subdomain')),
   h('dl', { className: 'sum' }, h('div', {}, h('dt', {}, 'Adressen'), h('dd', {}, String(S.doms.length))), h('div', {}, h('dt', {}, 'Erreichbar'), h('dd', {}, String(live.filter((d) => d.probe.up).length))), h('div', {}, h('dt', {}, 'Eigenes System'), h('dd', {}, String(own)))),
   h('ul', { className: 'doms' }, S.doms.map((d) => h('li', {}, h('button', { className: 'dom', type: 'button', onclick: () => openDomain(d.name) }, domTile(d), h('span', { style: 'min-width:0' }, h('b', {}, d.hosts[0]), h('small', {}, `${d.label}, ${domSource(d)}`)), domChip(d), icon('next')))))];
 }
@@ -291,16 +291,16 @@ function confirmBtn(cls, ic, label, ask, run) {
 }
 function domainPage(d) {
   const s = S.list.find((x) => x.container === d.container);
-  const p = d.probe;
+  const p = d.probe, old = d.own ?? (S.draft?.name === d.name ? S.draft : {}); // draft: Eingaben nach einem gescheiterten Anlegen
   const act = async (b, path, body, busyText, okText) => {
     b.disabled = true; b.replaceChildren(icon('load', 'spin'), h('span', {}, busyText));
     try { const r = await api(`/api/domains/${d.name}/${path}`, body); if (r.ok) toast(okText); else showResult(false, 'Das hat nicht geklappt', r); } catch (e) { toast(e.message); }
     await refresh(); openDomain(path === 'release' && d.extra ? 'domains' : d.name);
   };
   const field = (label, attrs) => { const i = h('input', { autocomplete: 'off', spellcheck: false, autocapitalize: 'none', ...attrs }); return [i, h('label', { className: 'fld' }, h('span', {}, label), i)]; };
-  const [repo, repoF] = field('Repository', { type: 'text', value: d.own?.repo ?? '', placeholder: 'Besitzer/Name oder GitHub-Adresse' });
-  const [branch, branchF] = field('Branch', { type: 'text', value: d.own?.branch ?? 'main' });
-  const [port, portF] = field('Port', { type: 'text', inputMode: 'numeric', value: String(d.own?.port ?? 3000) });
+  const [repo, repoF] = field('Repository', { type: 'text', value: old.repo ?? '', placeholder: 'Besitzer/Name oder GitHub-Adresse' });
+  const [branch, branchF] = field('Branch', { type: 'text', value: old.branch || 'main' });
+  const [port, portF] = field('Port', { type: 'text', inputMode: 'numeric', value: String(old.port || 3000) });
   const connect = confirmBtn('btn-primary', 'git', d.own ? 'Speichern und neu bauen' : 'GitHub verbinden', 'Klick zum Bestätigen', (b) => act(b, 'connect', { repo: repo.value, branch: branch.value, port: port.value }, 'Wird gebaut, das dauert einige Minuten …', `${d.hosts[0]} läuft jetzt mit eigenem Repository`));
   return [h('button', { className: 'btn back', type: 'button', onclick: () => openDomain('domains') }, icon('next'), 'Alle Domains'),
     h('header', { className: 'dom-h' }, domTile(d), h('div', { style: 'min-width:0' }, h('h1', {}, d.hosts[0]), h('p', {}, d.label, domChip(d)))),
@@ -321,12 +321,36 @@ function domainPage(d) {
           (d.own || d.extra) && confirmBtn('btn-danger', d.extra ? 'stop' : 'restart', d.extra ? 'Subdomain entfernen' : 'Zurück zum Bot', 'Klick zum Bestätigen', (b) => act(b, 'release', {}, 'Wird umgestellt …', d.extra ? 'Subdomain entfernt' : 'Der gemeinsame Bot liefert die Adresse wieder aus')))),
       d.switchable && h('article', { className: 'card' }, h('h3', {}, 'So muss das Repository aussehen'),
         h('ol', {}, h('li', {}, 'Mit Dockerfile wird es genau so gebaut. Ohne Dockerfile gehen auch ein Node-Projekt mit „npm start“ oder fertige Seiten mit index.html.'), h('li', {}, 'Die Anwendung hört auf den Port aus der Umgebungsvariable PORT.'), h('li', {}, 'Umgeschaltet wird erst, wenn die neue Version antwortet. Sonst bleibt alles beim Alten.'))),
-      d.extra && h('article', { className: 'card' }, h('h3', {}, 'DNS-Eintrag'), h('p', {}, `Lege beim Domain-Anbieter einen A-Eintrag für ${d.hosts[0]} auf die IP dieses Servers an. Das Zertifikat holt der Webserver selbst.`)))];
+      d.extra && h('article', { className: 'card' }, h('h3', {}, 'DNS-Eintrag'), h('p', {}, `Gibt es beim Domain-Anbieter schon einen A-Eintrag *.${S.domain} auf diesen Server, ist nichts zu tun. Sonst lege einen A-Eintrag für ${d.hosts[0]} an. Das Zertifikat holt der Webserver selbst.`)))];
 }
-$('#add-form').addEventListener('submit', async (e) => {
+// Neue Subdomain: Adresse, Repository, Container, Proxy und HTTPS in einem Schritt. Das Repository wird nach dem Muster <Besitzer>/ayvo-<subdomain> vorgeschlagen.
+const addForm = $('#add-form'), AF = addForm.elements;
+let repoTyped = false, adding = false;
+function owner() { const n = {}; for (const d of S.doms ?? []) if (d.own) { const o = d.own.repo.split('/')[0]; n[o] = (n[o] ?? 0) + 1; } return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'ayvohome'; }
+function suggest() {
+  const n = AF.name.value.trim().toLowerCase();
+  $('#add-host').textContent = `${n || 'name'}.${S.domain}`;
+  if (!repoTyped) AF.repo.value = n ? `${owner()}/ayvo-${n}` : '';
+  const [o, r] = AF.repo.value.trim().split('/');
+  $('#add-new').href = `https://github.com/new?${new URLSearchParams({ owner: o || owner(), name: r || '' })}`;
+  $('#add-go').textContent = AF.repo.value.trim() ? 'Anlegen und starten' : 'Nur Adresse anlegen';
+}
+function openAdd() { if (!adding) { addForm.reset(); repoTyped = false; $('#add-state').textContent = ''; suggest(); } $('#add').showModal(); AF.name.focus(); }
+AF.name.addEventListener('input', suggest);
+AF.repo.addEventListener('input', () => { repoTyped = true; suggest(); });
+addForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const f = e.target;
-  try { const r = await api('/api/domains', { name: f.name.value, label: f.label.value }); $('#add').close(); openDomain(r.domain.name); } catch (err) { toast(err.message); }
+  if (adding) return;
+  const b = { name: AF.name.value.trim().toLowerCase(), label: AF.label.value, repo: AF.repo.value.trim(), branch: AF.branch.value.trim(), port: AF.port.value.trim() }, go = $('#add-go');
+  adding = true; go.disabled = true;
+  if (b.repo) { go.textContent = 'Wird gebaut …'; $('#add-state').textContent = 'Holt das Repository, baut den Container und richtet Proxy und HTTPS ein. Das kann einige Minuten dauern, du kannst das Fenster schließen.'; }
+  try {
+    const r = await api('/api/domains', b);
+    S.draft = r.ok ? null : b;
+    $('#add').close(); await refresh(); await openDomain(b.name);
+    if (!r.ok) showResult(false, 'Adresse angelegt, aber der Start hat nicht geklappt', r);
+    else toast(!b.repo ? 'Adresse angelegt' : r.dns ? `${b.name}.${S.domain} läuft` : 'Läuft. Es fehlt nur noch der DNS-Eintrag.');
+  } catch (err) { $('#add-state').textContent = err.message; } finally { adding = false; go.disabled = false; suggest(); }
 });
 
 // ---------- Zeichnen ----------

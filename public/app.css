@@ -272,6 +272,12 @@ dialog .term { border: 0; border-radius: 0 0 28px 28px; }
 .warn-note { margin-bottom: var(--s4); padding: 16px 20px; border-radius: 18px; background: var(--warn); color: var(--ink); font-weight: 500; }
 dialog form.dlg-body { display: grid; gap: 4px; padding: 8px 24px 24px; }
 dialog.small { width: min(460px, 94vw); }
+dialog.small .btn-primary { justify-content: center; }
+.hint { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.hint a { display: inline-block; padding: 12px 0; margin: -12px 0; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.fld .hint { min-height: 20px; }
+.more { margin: 4px 0; } .more summary { display: flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 14px; cursor: pointer; } .more summary::before { content: "+"; width: 20px; font-size: 18px; } .more[open] summary::before { content: "−"; }
+.add-state:not(:empty) { margin: 4px 0 12px; color: var(--text); }
 @media (max-width: 760px) {
   .dom { grid-template-columns: 48px minmax(0,1fr) auto; }
   .dom > .i { display: none; }

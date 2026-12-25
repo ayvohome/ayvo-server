@@ -137,6 +137,8 @@ export async function createSites({ run, root, stateFile, domain, buildDir, wait
       await save();
       return log.join('\n');
     }),
+    /** Neue Adresse samt Repository in einem Schritt: anlegen, bauen, starten, Webserver-Regel. Scheitert der Bau, bleibt die Adresse zum erneuten Versuch stehen. */
+    create: (name, label, o) => once(name, async () => { state.extra.push({ name, label }); await save(); return deploy(name, o); }),
     /** Neue Adresse. Sie wird erst mit einem Repository ausgeliefert. */
     add: async (name, label) => { state.extra.push({ name, label }); await save(); return view(find(name)); },
   };
