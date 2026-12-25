@@ -1,0 +1,6 @@
+[
+  { "container": "ayvo-bot", "label": "Ayvo Bot und Team-Panel", "dir": "/opt/ayvo", "github": { "repo": "CSchramme/ayvo-web-bot", "branch": "main" }, "update": "git pull --ff-only && docker compose up -d --build bot" },
+  { "container": "ayvo-shop", "label": "Ayvo Shop", "dir": "/opt/ayvo-shop", "github": { "repo": "ayvohome/ayvo-shop", "branch": "main" }, "update": "git pull --ff-only && docker compose -f /opt/ayvo/docker-compose.yml --project-directory /opt/ayvo --profile shop up -d --build shop", "users": ["1322959566819823710"] },
+  { "container": "ayvo-payment", "label": "Ayvo Payment", "dir": "/opt/ayvo", "github": { "repo": "CSchramme/ayvo-web-bot", "branch": "main" }, "update": "git pull --ff-only && docker compose --profile payment up -d --build payment" },
+  { "container": "ayvo-caddy", "label": "Webserver (HTTPS)" }
+]
