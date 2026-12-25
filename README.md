@@ -72,6 +72,18 @@ bestimmt den Code in diesem Container, und der läuft im selben Docker-Netz wie 
 
 **Einmalig nach dem Update auf diese Version:** `cd /opt/ayvo && git pull && docker compose up -d --build serverpanel && docker compose up -d --force-recreate caddy`.
 
+## Payment und Server-Verwaltung aus eigenen Repositories
+
+Beide laufen über Docker Compose und haben eigene Repositories (`ayvohome/ayvo-payment`, `ayvohome/ayvo-server`). Einmal auf dem Server umstellen:
+
+1. `git clone https://github.com/ayvohome/ayvo-payment /opt/ayvo/sites/_payment` und `git clone https://github.com/ayvohome/ayvo-server /opt/ayvo/sites/_server`
+2. In `/opt/ayvo/.env`: `PAYMENT_DIR=./sites/_payment` und `SERVERPANEL_DIR=./sites/_server`
+3. Eintrag `ayvo-payment` aus `services.example.json` in `serverpanel/services.json` übernehmen
+4. In `/opt/ayvo`: `docker compose --profile payment up -d --build payment serverpanel`
+
+Die Geheimnisse bleiben in `payment/.env` und `serverpanel/.env`. Ohne die beiden Variablen wird weiter aus `./payment` und `./serverpanel` gebaut.
+Nicht im Browser das Repository von Payment ändern, solange `dir` noch `/opt/ayvo` ist: Das würde den Ordner des Bots überschreiben.
+
 ## Repository im Browser ändern
 
 Im Reiter **GitHub** gibt es die Karte **Repository ändern** (nur für die Leitung, nicht für freigegebene Einzelpersonen). Dort trägst du Besitzer/Name (oder die GitHub-Adresse) und den Branch ein. Beim Speichern stellt die Verwaltung auch den Projektordner (`dir`) um: `git remote set-url`, `git fetch` und `git checkout -f -B <Branch> origin/<Branch>`. Änderungen an versionierten Dateien in diesem Ordner gehen dabei verloren, nicht versionierte Dateien wie `.env` bleiben. Klappt das nicht, wird nichts gespeichert. Die Einstellung steht in `serverpanel/data/github.json` und gilt vor `services.json`, auch nach einem Neustart. Private Repositories brauchen `GITHUB_TOKEN`.
