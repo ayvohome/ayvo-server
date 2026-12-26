@@ -92,10 +92,12 @@ export async function createSites({ run, root, stateFile, domain, buildDir, wait
       }
       const file = (await exists(join(dir, 'Dockerfile'))) ? join(dir, 'Dockerfile') : (await exists(join(dir, 'package.json'))) ? join(buildDir, 'node.Dockerfile') : join(buildDir, 'static.Dockerfile');
       await step(log, 'docker', ['build', '-t', box, '-f', file, dir]);
+      // Node-Projekte ohne eigenes Dockerfile bekommen einen dauerhaften Ordner (DATA_DIR), der jedes Update übersteht und in der Sicherung ist
+      const keep = file.endsWith('node.Dockerfile') ? ['-v', `${box}-daten:/daten`, '-e', 'DATA_DIR=/daten'] : [];
       const env = join(root, `${slug(name)}.env`); // Geheimnisse der Domain, liegt neben dem Projekt und nie im Repository
       if (!(await exists(env))) await writeFile(env, '', { mode: 0o600 });
       await run('docker', ['rm', '-f', next]);
-      await step(log, 'docker', ['run', '-d', '--name', next, '--restart', 'unless-stopped', '--network', network, '--env-file', env, '-e', `PORT=${port}`, box]);
+      await step(log, 'docker', ['run', '-d', '--name', next, '--restart', 'unless-stopped', '--network', network, '--env-file', env, '-e', `PORT=${port}`, ...keep, box]);
       // Erst umschalten, wenn die neue Version wirklich antwortet
       let up = false;
       for (let i = 0; i < 20 && !up; i++) {

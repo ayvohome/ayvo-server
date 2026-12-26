@@ -77,6 +77,8 @@ Repository liefert der gemeinsame Bot die Adresse aus. Trägst du bei einer Doma
 
 Danach steht die Domain auch unter **Systeme** mit Konsole, Neustart, GitHub-Stand und Update. Ein Push aktualisiert nur sie (gleicher Webhook, im neuen Repository eintragen).
 **Zurück zum Bot** macht die Umstellung rückgängig. Geheimnisse einer Domain gehören in `/opt/ayvo/sites/<name>.env` (danach dort neu bauen), nie ins Repository.
+
+**Dauerhafter Speicher:** Node-Projekte ohne eigenes Dockerfile bekommen einen festen Ordner, dessen Pfad in `DATA_DIR` steht. Er übersteht jedes Update und ist in der nächtlichen Sicherung.
 `shop`, `payment` und `server` haben schon ein eigenes System und werden dort verwaltet. Über **Subdomain** legst du neue Adressen samt Repository in einem Schritt an: Die Verwaltung holt das Repository, baut den Container und richtet Proxy und HTTPS ein. Vorgeschlagen wird `ayvohome/ayvo-<subdomain>`. Mit einem DNS-Eintrag `*` auf den Server ist beim DNS nichts mehr zu tun, sonst braucht jede neue Adresse einen eigenen A-Eintrag.
 
 Die Repositories legst du bei GitHub selbst an. Für private Repositories braucht `GITHUB_TOKEN` Lesezugriff auf alle, die du verbindest. Wer in ein verbundenes Repository pushen darf,
