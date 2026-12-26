@@ -32,7 +32,7 @@ export const hostsOf = (name, domain) => (name === '@' ? [domain, `www.${domain}
 export function routeFile(entry, domain) {
   const hosts = hostsOf(entry.name, domain).join(' '), to = `${containerOf(entry.name)}:${entry.port}`, id = `site_${slug(entry.name).replaceAll('-', '_')}`;
   return entry.extra
-    ? { file: `site-${slug(entry.name)}.caddy`, text: `${hosts} {\n\tencode zstd gzip\n\treverse_proxy ${to}\n}\n` }
+    ? { file: `site-${slug(entry.name)}.caddy`, text: `${hosts} {\n\tencode zstd gzip\n\timport schutz\n\treverse_proxy ${to}\n}\n` }
     : { file: `route-${slug(entry.name)}.caddy`, text: `@${id} host ${hosts}\nhandle @${id} {\n\treverse_proxy ${to}\n}\n` };
 }
 

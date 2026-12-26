@@ -97,7 +97,7 @@ try {
   assert.ok(existsSync(join(tmp, 'sites', '_routes', 'site-neu.caddy')));
   await sites.release('neu'); assert.equal(sites.get('neu'), null, 'eigene Adresse entfernt');
   await sites.create('eins', 'In einem Schritt', beta);
-  assert.ok(sites.get('eins').own && (await readFile(join(tmp, 'sites', '_routes', 'site-eins.caddy'), 'utf8')).includes('eins.x.eu {'), 'Adresse, Container und Webserver-Regel in einem Schritt');
+  assert.ok(sites.get('eins').own && (await readFile(join(tmp, 'sites', '_routes', 'site-eins.caddy'), 'utf8')).startsWith('eins.x.eu {\n\tencode zstd gzip\n\timport schutz\n'), 'Adresse, Container und Webserver-Regel in einem Schritt');
   await sites.release('eins');
   fail = (c, a) => c === 'docker' && a[0] === 'build'; await assert.rejects(sites.create('zwei', 'Bau scheitert', beta), /docker build/); fail = () => false;
   assert.ok(sites.get('zwei') && !sites.get('zwei').own && !existsSync(join(tmp, 'sites', '_routes', 'site-zwei.caddy')), 'Bau gescheitert: Adresse bleibt zum erneuten Versuch, nichts umgeleitet');
