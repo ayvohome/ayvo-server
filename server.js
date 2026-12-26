@@ -209,7 +209,8 @@ async function slow(res, work) {
     console.error(e); res.end(JSON.stringify({ ok: false, error: 'Interner Fehler.' }));
   } finally { clearInterval(timer); }
 }
-const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/app.css': ['app.css', 'text/css'],
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/app.css': ['app.css', 'text/css'], '/theme.js': ['theme.js', 'text/javascript'],
+  '/logo.svg': ['logo.svg', 'image/svg+xml'], '/logo-hell.svg': ['logo-hell.svg', 'image/svg+xml'], '/geist.svg': ['geist.svg', 'image/svg+xml'],
   '/mark.png': ['mark.png', 'image/png'], '/favicon.png': ['favicon.png', 'image/png'], '/ayvo.woff2': ['ayvo.woff2', 'font/woff2'], '/figtree.woff2': ['figtree.woff2', 'font/woff2'] };
 
 createServer(async (req, res) => {
