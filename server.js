@@ -3,11 +3,12 @@
 import { lookup } from 'node:dns/promises';
 import { createServer, request } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createSites, parseName, parsePort } from './sites.js';
 import { createAccess } from './access.js';
+import { SOCKET } from './konsole.js';
 import { createMail } from './mail.js';
 import { ACTIONS, demux, findService, hookTargets, parseBranch, parseRepo, sign, verify, verifyHook } from './lib.js';
 
@@ -213,6 +214,20 @@ async function slow(res, work) {
 const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/app.css': ['app.css', 'text/css'], '/theme.js': ['theme.js', 'text/javascript'],
   '/logo.svg': ['logo.svg', 'image/svg+xml'], '/logo-hell.svg': ['logo-hell.svg', 'image/svg+xml'], '/geist.svg': ['geist.svg', 'image/svg+xml'],
   '/mark.png': ['mark.png', 'image/png'], '/favicon.png': ['favicon.png', 'image/png'], '/ayvo.woff2': ['ayvo.woff2', 'font/woff2'], '/figtree.woff2': ['figtree.woff2', 'font/woff2'] };
+
+// Konsole auf dem Server (konsole.js): nur über einen Socket im Container, nie über das Netz
+await rm(SOCKET, { force: true }).catch(() => {});
+createServer(async (req, res) => {
+  try {
+    const list = allServices().filter((s) => s.update);
+    if (req.method === 'GET') return send(res, 200, { services: list.map((s) => ({ container: s.container, label: s.label ?? s.container, site: s.site ?? null })) });
+    const s = findService(list, decodeURIComponent(req.url.slice(1)));
+    if (req.method !== 'POST' || !s) return send(res, 404, { code: 1, out: 'Nicht gefunden.' });
+    for (let i = 0; i < 600 && (running.has(s.container) || sites.busy()); i++) await new Promise((ok) => { setTimeout(ok, 1000); }); // Browser oder GitHub sind gerade dran
+    if (running.has(s.container)) return send(res, 409, { code: 1, out: 'Es läuft schon ein Update.' });
+    return send(res, 200, await runUpdate(s, 'Konsole'));
+  } catch (e) { console.error(e); return send(res, 500, { code: 1, out: 'Interner Fehler.' }); }
+}).on('error', (e) => console.error('[Konsole]', e.message)).listen(SOCKET, () => chmod(SOCKET, 0o600).catch(() => {}));
 
 const mail = await createMail({ file: fileURLToPath(new URL('./data/mail.json', import.meta.url)), bot: env('BOT_URL', 'http://bot:3000').replace(/\/$/, '') });
 const ipOf = (req) => String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress).split(',').pop().trim();

@@ -48,7 +48,7 @@ Rechte aus `users` in `services.json` gelten weiter und stehen in der Liste als 
 - Zugang nur für `ADMIN_IDS` (Inhaber) und Personen, die unter **Zugriff** eingetragen sind. Jede Aktion steht mit Person und Zeit im Log (`docker logs ayvo-serverpanel`).
 - Steuerbar ist nur, was in `services.json` steht. Löschen, Terminal im Container und Images sind bewusst nicht dabei.
 - Der Docker-Zugriff der Verwaltung ist so mächtig wie Root auf dem Server. `ADMIN_IDS` klein halten, Discord-Konten mit 2FA.
-- Das Update der Verwaltung selbst geht per SSH: `cd /opt/ayvo && git pull && docker compose up -d --build serverpanel`.
+- **Alles auf einmal per SSH:** `bash /opt/ayvo/aktualisieren.sh` holt den neuesten Stand, baut Bot und Server-Verwaltung und danach jede Seite mit eigenem Repository. Nur einzelne: `bash /opt/ayvo/aktualisieren.sh team ai`. Shop und Payment nur mit Namen.
 
 ## Mail
 

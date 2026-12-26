@@ -135,6 +135,11 @@ try {
   assert.ok(sites.get('zwei') && !sites.get('zwei').own && !existsSync(join(tmp, 'sites', '_routes', 'site-zwei.caddy')), 'Bau gescheitert: Adresse bleibt zum erneuten Versuch, nichts umgeleitet');
   await sites.release('zwei');
 } finally { await rm(tmp, { recursive: true, force: true }); }
+{ // Konsole: Namen zuordnen
+  const { choose } = await import('./konsole.js'), all = [{ container: 'ayvo-bot', label: 'Ayvo Bot', site: null }, { container: 'ayvo-shop', label: 'Ayvo Shop', site: null }, { container: 'ayvo-site-root', label: 'x.eu', site: '@' }, { container: 'ayvo-site-team', label: 'team.x.eu', site: 'team' }];
+  const names = (...n) => choose(all, n).list.map((s) => s.container);
+  assert.deepEqual(names(), ['ayvo-site-root', 'ayvo-site-team'], 'ohne Namen nur eigene Seiten, nie der Shop'); assert.deepEqual(names('team', 'https://team.x.eu/', 'Start', 'shop'), ['ayvo-site-team', 'ayvo-site-root', 'ayvo-shop']); assert.deepEqual(choose(all, ['nix']).unknown, ['nix']);
+}
 // Anmeldung mit E-Mail: der Bot prüft Passwort und Code, freigeschaltet wird hier
 {
   const { createMail } = await import('./mail.js'), dir = await mkdtemp(join(tmpdir(), 'sv-mail-')), file = join(dir, 'data', 'mail.json'), T = 'a'.repeat(48), ID = '123456789012345678', seen = [];
