@@ -1,4 +1,4 @@
-// Server-Verwaltung: kleine Website zum Steuern der Docker-Container (Bot, Mail ...). Anmeldung mit Discord, nur ADMIN_IDS.
+// Server-Verwaltung: kleine Website zum Steuern der Docker-Container (Bot, Mail ...). Anmeldung mit Discord, nur ADMIN_IDS und wer dort unter Zugriff eingetragen ist.
 // Läuft selbst im Container mit dem Docker-Socket. Ohne Abhängigkeiten, nur Node.
 import { lookup } from 'node:dns/promises';
 import { createServer, request } from 'node:http';
@@ -7,15 +7,16 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createSites, parseName, parsePort } from './sites.js';
-import { ACTIONS, canUse, demux, findService, hookTargets, parseBranch, parseRepo, sign, verify, verifyHook } from './lib.js';
+import { createAccess } from './access.js';
+import { ACTIONS, demux, findService, hookTargets, parseBranch, parseRepo, sign, verify, verifyHook } from './lib.js';
 
 const env = (k, d) => process.env[k]?.trim() || d;
 const SECRET = env('SESSION_SECRET'), CLIENT_ID = env('DISCORD_CLIENT_ID'), CLIENT_SECRET = env('DISCORD_CLIENT_SECRET');
 const PUBLIC_URL = env('PUBLIC_URL', '').replace(/\/$/, '');
-const ADMINS = new Set(env('ADMIN_IDS', '').split(/[\s,]+/).filter(Boolean));
+const OWNERS = new Set(env('ADMIN_IDS', '').split(/[\s,]+/).filter(Boolean));
 const PORT = Number(env('PORT', 3100));
 const HOOK_SECRET = env('GITHUB_WEBHOOK_SECRET'), GH_TOKEN = env('GITHUB_TOKEN');
-if (!SECRET || SECRET.length < 24 || !CLIENT_ID || !CLIENT_SECRET || !PUBLIC_URL || !ADMINS.size) {
+if (!SECRET || SECRET.length < 24 || !CLIENT_ID || !CLIENT_SECRET || !PUBLIC_URL || !OWNERS.size) {
   console.error('Fehlt: SESSION_SECRET (mind. 24 Zeichen), DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, PUBLIC_URL, ADMIN_IDS. Siehe .env.example.');
   process.exit(1);
 }
@@ -37,6 +38,7 @@ const run = (cmd, args, { cwd } = {}) => new Promise((ok) => {
 const DOMAIN = env('DOMAIN') ?? new URL(PUBLIC_URL).hostname.replace(/^server\./, '');
 const sites = await createSites({ run, domain: DOMAIN, root: env('SITES_DIR', '/opt/ayvo/sites'), stateFile: fileURLToPath(new URL('./data/domains.json', import.meta.url)), buildDir: fileURLToPath(new URL('./build', import.meta.url)) });
 const allServices = () => [...fixed, ...sites.services()];
+const access = await createAccess({ file: fileURLToPath(new URL('./data/access.json', import.meta.url)), owners: OWNERS, services: allServices });
 const SECURE = PUBLIC_URL.startsWith('https');
 const SOCK = env('DOCKER_SOCKET', '/var/run/docker.sock');
 const HEAD = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
@@ -56,12 +58,11 @@ const json = async (path) => JSON.parse((await docker('GET', path)).body.toStrin
 const enc = encodeURIComponent;
 const readJson = async (req) => { let raw = ''; for await (const c of req) { raw += c; if (raw.length > 4000) break; } try { return JSON.parse(raw || '{}'); } catch { return {}; } };
 
-const known = (id) => ADMINS.has(id) || allServices().some((s) => canUse(ADMINS, id, s)); // angemeldet bleiben darf, wer mindestens einen Container hat
 async function overview(who) {
   const list = await json('/containers/json?all=1');
-  return Promise.all(allServices().filter((s) => canUse(ADMINS, who, s)).map(async (s) => {
+  return Promise.all(allServices().filter((s) => access.can(who, s)).map(async (s) => {
     const c = list.find((x) => x.Names.includes(`/${s.container}`));
-    const out = { container: s.container, site: s.site ?? null, label: s.label ?? s.container, canUpdate: !!s.update, admin: ADMINS.has(who), state: c?.State ?? 'fehlt', status: c?.Status ?? 'Container nicht gefunden' };
+    const out = { container: s.container, site: s.site ?? null, label: s.label ?? s.container, canUpdate: !!s.update, admin: access.isAdmin(who), state: c?.State ?? 'fehlt', status: c?.Status ?? 'Container nicht gefunden' };
     if (c?.State === 'running') {
       const st = await json(`/containers/${enc(s.container)}/stats?stream=false`).catch(() => null);
       if (st?.memory_stats?.usage) {
@@ -146,7 +147,7 @@ async function domainView(d) {
   return { ...d, github: d.own ? { repo: d.own.repo, branch: d.own.branch } : s?.github ?? null, system: s?.label ?? null, probe: await probe(d.hosts[0]) };
 }
 async function domainApi(req, res, path, who) {
-  if (!ADMINS.has(who)) return send(res, 403, { error: 'Domains verwaltet nur die Leitung.' });
+  if (!access.isAdmin(who)) return send(res, 403, { error: 'Domains verwaltet nur die Leitung.' });
   if (path === '/api/domains' && req.method === 'GET') return send(res, 200, { domain: DOMAIN, domains: await Promise.all(sites.list().map(domainView)) });
   if (req.method !== 'POST') return send(res, 405, { error: 'POST erwartet.' });
   const b = await readJson(req);
@@ -172,7 +173,7 @@ async function domainApi(req, res, path, who) {
   if (!d.switchable) return send(res, 400, { error: 'Diese Domain hat schon ein eigenes System. Das Repository änderst du dort.' });
   if (sites.busy()) return send(res, 409, { error: 'Es wird gerade eine Domain umgestellt. Bitte warte, bis das fertig ist.' });
   return slow(res, async () => { try {
-    if (m[2] === 'release') { audit(who, `domain ${d.name} zurück`); return [200, { ok: true, output: await sites.release(d.name) }]; }
+    if (m[2] === 'release') { audit(who, `domain ${d.name} zurück`); const output = await sites.release(d.name); if (d.container) await access.forget(`ayvo-site-${d.name}`); return [200, { ok: true, output }]; }
     const repo = parseRepo(b.repo), branch = parseBranch(b.branch || 'main'), port = parsePort(b.port);
     if (!repo || !branch || !port) return [400, { error: 'Bitte „Besitzer/Name“ (oder die GitHub-Adresse), einen gültigen Branch und einen Port angeben.' }];
     audit(who, `domain ${d.name} → ${repo}@${branch}`);
@@ -180,6 +181,19 @@ async function domainApi(req, res, path, who) {
     probes.delete(d.hosts[0]);
     return [200, { ok: true, output: output.slice(-4000) }];
   } catch (e) { audit(who, `domain ${d.name} Fehler: ${e.message}`); return [e.status ?? 200, { ok: false, error: e.message, output: (e.log ?? [e.message]).join('\n').slice(-4000) }]; } });
+}
+
+// ---------- Zugriff: nur Inhaber (ADMIN_IDS), damit niemand seine Rechte weitergeben kann ----------
+async function accessApi(req, res, path, who) {
+  if (!access.isOwner(who)) return send(res, 403, { error: 'Zugriff vergeben nur die Inhaber (ADMIN_IDS).' });
+  if (path === '/api/access' && req.method === 'GET') return send(res, 200, { me: who, people: access.list(), systems: allServices().map((s) => ({ container: s.container, label: s.label ?? s.container })) });
+  if (req.method !== 'POST') return send(res, 405, { error: 'POST erwartet.' });
+  const b = await readJson(req);
+  try {
+    if (path === '/api/access') { const p = await access.set(b); audit(who, `zugriff ${p.id} ${p.admin ? 'alles' : p.containers.join(',') || 'nur services.json'}`); return send(res, 200, { ok: true }); }
+    if (path === '/api/access/remove') { await access.remove(String(b.id ?? '')); audit(who, `zugriff ${b.id} entzogen`); return send(res, 200, { ok: true }); }
+  } catch (e) { if (e.status) return send(res, e.status, { error: e.message }); throw e; }
+  return send(res, 404, { error: 'Nicht gefunden.' });
 }
 
 // ---------- Web ----------
@@ -213,8 +227,9 @@ createServer(async (req, res) => {
       if (!state || url.searchParams.get('state') !== state || !url.searchParams.get('code')) return send(res, 400, 'Anmeldung fehlgeschlagen. Bitte /login noch einmal öffnen.', 'text/plain');
       const tok = await fetch('https://discord.com/api/oauth2/token', { method: 'POST', body: new URLSearchParams({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET, grant_type: 'authorization_code', code: url.searchParams.get('code'), redirect_uri: `${PUBLIC_URL}/callback` }) }).then((r) => r.json());
       const me = tok.access_token && await fetch('https://discord.com/api/users/@me', { headers: { Authorization: `Bearer ${tok.access_token}` } }).then((r) => r.json());
-      if (!me?.id || !known(me.id)) { audit(me?.id ?? '?', 'Anmeldung abgelehnt'); return send(res, 403, 'Kein Zugriff. Die Server-Verwaltung ist nur für die Leitung und freigegebene Personen.', 'text/plain'); }
+      if (!me?.id || !access.known(me.id)) { audit(me?.id ?? '?', 'Anmeldung abgelehnt'); return send(res, 403, 'Kein Zugriff. Die Server-Verwaltung ist nur für die Leitung und freigegebene Personen.', 'text/plain'); }
       audit(me.id, 'angemeldet');
+      await access.seen(me.id, me.username).catch((e) => console.error('[Zugriff]', e.message));
       res.writeHead(302, { ...HEAD, Location: '/', 'Set-Cookie': [cookie('sv', sign(SECRET, me.id, 12 * 3600e3), 12 * 3600), cookie('oauth', '', 0)] });
       return res.end();
     }
@@ -227,15 +242,16 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/hook/github') return githubHook(req, res);
     if (!path.startsWith('/api/')) return send(res, 404, 'Nicht gefunden', 'text/plain');
     const who = verify(SECRET, cookies(req).sv);
-    if (!who || !known(who)) return send(res, 401, { error: 'Nicht angemeldet.' });
+    if (!who || !access.known(who)) return send(res, 401, { error: 'Nicht angemeldet.' });
     if (req.method === 'POST') { // CSRF: nur JSON, nur von der eigenen Adresse
       if (!req.headers['content-type']?.startsWith('application/json') || (req.headers.origin && req.headers.origin !== PUBLIC_URL)) return send(res, 403, { error: 'Nicht erlaubt.' });
     }
-    if (req.method === 'GET' && path === '/api/services') return send(res, 200, { services: await overview(who) });
+    if (req.method === 'GET' && path === '/api/services') return send(res, 200, { services: await overview(who), owner: access.isOwner(who) });
+    if (path === '/api/access' || path.startsWith('/api/access/')) return await accessApi(req, res, path, who);
     if (path === '/api/domains' || path.startsWith('/api/domains/')) return await domainApi(req, res, path, who);
     const m = path.match(/^\/api\/services\/([\w.-]+)\/(logs|git|github|start|stop|restart|update)$/);
     const s = m && findService(allServices(), m[1]);
-    if (!s || !canUse(ADMINS, who, s)) return send(res, 404, { error: 'Container nicht in services.json.' });
+    if (!s || !access.can(who, s)) return send(res, 404, { error: 'Container nicht in services.json.' });
     const [, , act] = m;
     if (act === 'logs' && req.method === 'GET') {
       const r = await docker('GET', `/containers/${enc(s.container)}/logs?stdout=1&stderr=1&tail=300&timestamps=1`);
@@ -243,7 +259,7 @@ createServer(async (req, res) => {
     }
     if (act === 'git' && req.method === 'GET') return send(res, 200, await gitInfo(s));
     if (act === 'github' && req.method === 'POST') { // Repository im Browser ändern: nur die Leitung, weil danach fremder Code gebaut werden könnte
-      if (!ADMINS.has(who)) return send(res, 403, { error: 'Das Repository ändert nur die Leitung.' });
+      if (!access.isAdmin(who)) return send(res, 403, { error: 'Das Repository ändert nur die Leitung.' });
       const b = await readJson(req);
       const repo = parseRepo(b.repo), branch = parseBranch(b.branch || 'main');
       if (!repo || !branch) return send(res, 400, { error: 'Bitte „Besitzer/Name“ (oder die GitHub-Adresse) und einen gültigen Branch angeben.' });

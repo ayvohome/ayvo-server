@@ -50,7 +50,7 @@ async function api(path, post) {
   return j;
 }
 
-const S = { list: [], sel: null, tab: 'overview', hist: {}, logTimer: null, follow: true, filter: '', page: null, doms: null, domain: '' }; // page: null = System, 'domains' = Liste, sonst Name einer Domain
+const S = { list: [], sel: null, tab: 'overview', hist: {}, logTimer: null, follow: true, filter: '', page: null, doms: null, domain: '' }; // page: null = System, 'domains' = Liste, '@zugriff' = Personen, sonst Name einer Domain
 const current = () => S.list.find((x) => x.container === S.sel);
 
 // ---------- Leiste links ----------
@@ -60,8 +60,8 @@ function renderRack() {
   }, h('span', { className: `led ${s.state}`, 'aria-hidden': 'true' }),
   h('span', {}, h('span', { className: 'unit-name' }, s.label), h('span', { className: 'unit-meta' }, s.state === 'running' && s.mem != null ? `${mb(s.mem).join(' ')}, ${s.cpu.toFixed(1).replace('.', ',')} %` : STATE[s.state] ?? s.state))))));
   const admin = S.list.some((s) => s.admin);
-  $('#dom-label').hidden = !admin;
-  $('#rack-dom').replaceChildren(...(admin ? [h('li', {}, h('button', { className: 'unit', type: 'button', 'aria-current': String(!!S.page), onclick: () => openDomain('domains') }, icon('globe'), h('span', {}, h('span', { className: 'unit-name' }, 'Domains'), h('span', { className: 'unit-meta' }, S.doms ? `${S.doms.length} Adressen` : 'Jede Adresse einzeln'))))] : []));
+  $('#dom-label').hidden = $('#rack-dom').hidden = !admin;
+  $('#rack-dom').replaceChildren(...(admin ? [h('li', {}, h('button', { className: 'unit', type: 'button', 'aria-current': String(!!S.page && S.page !== '@zugriff'), onclick: () => openDomain('domains') }, icon('globe'), h('span', {}, h('span', { className: 'unit-name' }, 'Domains'), h('span', { className: 'unit-meta' }, S.doms ? `${S.doms.length} Adressen` : 'Jede Adresse einzeln'))))] : []), ...(S.owner ? [h('li', {}, h('button', { className: 'unit', type: 'button', 'aria-current': String(S.page === '@zugriff'), onclick: openAccess }, icon('people'), h('span', {}, h('span', { className: 'unit-name' }, 'Zugriff'), h('span', { className: 'unit-meta' }, S.acc ? (S.acc.people.length === 1 ? '1 Person' : `${S.acc.people.length} Personen`) : 'Wer darf was'))))] : []));
   const on = S.list.filter((s) => s.state === 'running').length;
   const mem = S.list.reduce((t, s) => t + (s.mem ?? 0), 0);
   $('#pulse').replaceChildren(h('span', { className: 'pulse-item' }, h('b', { className: 'mono' }, `${on}/${S.list.length}`), 'laufen'),
@@ -353,12 +353,60 @@ addForm.addEventListener('submit', async (e) => {
   } catch (err) { $('#add-state').textContent = err.message; } finally { adding = false; go.disabled = false; suggest(); }
 });
 
+// ---------- Zugriff: wer in die Verwaltung darf (nur Inhaber) ----------
+const accForm = $('#acc-form'), CF = accForm.elements;
+let accPerson = null;
+const sysLabel = (c) => S.acc.systems.find((s) => s.container === c)?.label ?? c;
+const accSystems = (p) => [...new Set([...p.fixed, ...p.containers])];
+async function loadAccess() { S.acc = await api('/api/access'); }
+async function openAccess() {
+  S.page = '@zugriff';
+  history.replaceState(null, '', '#zugriff');
+  render(true);
+  try { await loadAccess(); } catch (e) { if (!e.auth) { toast(e.message); if (!S.acc) $('#main').replaceChildren(h('p', { className: 'empty' }, e.message)); } return; }
+  if (S.page === '@zugriff') render(true);
+}
+function accessPage() {
+  const rank = (p) => (p.owner ? 0 : p.admin ? 1 : 2), people = [...S.acc.people].sort((a, b) => rank(a) - rank(b) || (a.name ?? a.id).localeCompare(b.name ?? b.id, 'de'));
+  const row = (p) => {
+    const list = accSystems(p), what = p.owner ? 'Fest eingetragen in ADMIN_IDS' : p.admin ? 'Alle Systeme und Domains' : list.length ? list.map(sysLabel).join(', ') : 'Kein System mehr ausgewählt';
+    const inner = [h('span', { className: `dom-ic c-${p.owner ? 'yellow' : p.admin ? 'violet' : 'blue'}`, 'aria-hidden': 'true' }, icon('people')),
+      h('span', { style: 'min-width:0' }, h('b', {}, p.name ?? (p.id === S.acc.me ? 'Du' : p.owner ? 'Inhaber' : `ID ${p.id}`)), h('small', {}, what), h('small', {}, p.owner ? p.id : p.seen ? `${p.discord ? `${p.discord}, ` : ''}zuletzt angemeldet ${ago(p.seen)}` : p.saved ? 'Noch nie angemeldet' : 'Eingetragen in services.json')),
+      h('span', { className: 'chip' }, p.owner ? 'Inhaber' : p.admin ? 'Alles' : list.length === 1 ? '1 System' : `${list.length} Systeme`)];
+    return h('li', {}, p.owner ? h('div', { className: 'dom dom-fix' }, inner) : h('button', { className: 'dom', type: 'button', onclick: () => editAccess(p) }, inner, icon('next')));
+  };
+  return [h('header', { className: 'page-h' }, h('div', {}, h('h1', {}, 'Zugriff'), h('p', {}, 'Wer sich hier mit Discord anmelden darf und was die Person dann sieht. Änderungen gelten sofort.')),
+    h('button', { className: 'btn btn-primary', type: 'button', onclick: () => editAccess(null) }, icon('plus'), 'Person')),
+  h('ul', { className: 'doms people' }, people.map(row))];
+}
+function accRole() { const all = CF.role.value === 'alles'; $('#acc-part').hidden = all; $('#acc-all').hidden = !all; }
+function editAccess(p) {
+  accPerson = p; accForm.reset();
+  $('#acc-title').textContent = p ? 'Zugriff ändern' : 'Person hinzufügen'; $('#acc-go').textContent = p ? 'Speichern' : 'Zugriff geben'; $('#acc-state').textContent = '';
+  CF.name.value = p?.name ?? ''; CF.id.value = p?.id ?? ''; CF.id.readOnly = !!p; $('#acc-id').hidden = !!p; CF.role.value = p?.admin ? 'alles' : 'teil';
+  $('#acc-list').replaceChildren(...S.acc.systems.map((s) => { const fix = !!p?.fixed.includes(s.container);
+    return h('li', {}, h('label', { className: 'sw' }, h('span', {}, s.label, fix && h('small', {}, 'Fest in services.json')), h('input', { type: 'checkbox', role: 'switch', name: 'sys', value: s.container, checked: fix || !!p?.containers.includes(s.container), disabled: fix }))); }));
+  $('#acc-del').replaceChildren(...(p?.saved ? [confirmBtn('btn-danger', 'stop', 'Zugriff entziehen', 'Klick zum Bestätigen', async (b) => {
+    b.disabled = true;
+    try { await api('/api/access/remove', { id: p.id }); $('#acc').close(); toast(p.fixed.length ? `${p.name}: nur noch die Rechte aus services.json` : `${p.name} hat keinen Zugriff mehr`); openAccess(); } catch (e) { $('#acc-state').textContent = e.message; b.disabled = false; b.lastChild.textContent = 'Zugriff entziehen'; }
+  })] : []));
+  accRole(); $('#acc').showModal(); if (!p) CF.name.focus();
+}
+accForm.addEventListener('change', () => { accRole(); $('#acc-state').textContent = ''; });
+accForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const go = $('#acc-go'), body = { id: CF.id.value.trim(), name: CF.name.value.trim(), admin: CF.role.value === 'alles', isNew: !accPerson, containers: [...accForm.querySelectorAll('[name=sys]:checked:not(:disabled)')].map((i) => i.value) };
+  go.disabled = true;
+  try { await api('/api/access', body); $('#acc').close(); toast(accPerson ? 'Gespeichert' : `${body.name} kann sich jetzt anmelden`); openAccess(); } catch (err) { $('#acc-state').textContent = err.message; } finally { go.disabled = false; }
+});
+
 // ---------- Zeichnen ----------
 function render(full) {
   clearInterval(S.logTimer);
   renderRack();
   if (S.page) {
     if (!full) return; // Eingaben nicht unterbrechen
+    if (S.page === '@zugriff') { $('#main').replaceChildren(...(S.acc ? accessPage() : [h('p', { className: 'empty' }, 'Lade Personen …')])); return; }
     const d = S.doms?.find((x) => x.name === S.page);
     $('#main').replaceChildren(...(!S.doms ? [h('p', { className: 'empty' }, 'Prüfe alle Adressen …')] : d ? domainPage(d) : domainList()));
     return;
@@ -376,9 +424,9 @@ function render(full) {
 
 async function refresh() {
   try {
-    const { services } = await api('/api/services');
+    const { services, owner } = await api('/api/services');
     $('#gate').hidden = true;
-    S.list = services;
+    S.list = services; S.owner = !!owner;
     for (const s of services) {
       const hs = (S.hist[s.container] ??= { cpu: [], mem: [] });
       if (s.cpu != null) { hs.cpu = [...hs.cpu, s.cpu].slice(-40); hs.mem = [...hs.mem, s.mem / 1048576].slice(-40); }
@@ -391,6 +439,7 @@ async function refresh() {
 
 if (await refresh()) {
   const m = location.hash.match(/^#domain(?:s|-(.+))$/);
-  if (m && S.list.some((s) => s.admin)) openDomain(m[1] ? decodeURIComponent(m[1]) : 'domains'); else render(true);
+  if (location.hash === '#zugriff' && S.owner) openAccess();
+  else if (m && S.list.some((s) => s.admin)) openDomain(m[1] ? decodeURIComponent(m[1]) : 'domains'); else render(true);
 }
-setInterval(async () => { if (document.hidden || $('#out').open || $('#add').open || !(await refresh())) return; render(false); }, 8000);
+setInterval(async () => { if (document.hidden || $('#out').open || $('#add').open || $('#acc').open || !(await refresh())) return; render(false); }, 8000);

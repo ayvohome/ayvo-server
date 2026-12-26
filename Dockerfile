@@ -3,7 +3,7 @@ FROM node:24-alpine
 RUN apk add --no-cache docker-cli docker-cli-compose git openssh-client
 RUN git config --system --add safe.directory '*'
 WORKDIR /app
-COPY lib.js server.js sites.js ./
+COPY access.js lib.js server.js sites.js ./
 COPY build ./build
 COPY public ./public
 ENV PORT=3100

@@ -32,9 +32,19 @@ Private Repositories: in `serverpanel/.env` `GITHUB_TOKEN` setzen (ein Token nur
 *Settings > Webhooks > Add webhook*: Adresse `https://server.<DOMAIN>/hook/github`, Typ `application/json`, dasselbe Geheimnis, nur das Ereignis *push*. Danach
 aktualisiert sich der Server nach jedem Push auf den eingetragenen Zweig selbst. Ohne gültige Signatur lehnt die Verwaltung die Anfrage ab.
 
+## Zugriff für andere Personen
+
+Inhaber (`ADMIN_IDS`) finden links **Zugriff**. Dort trägst du eine Person mit Name und Discord-ID ein und wählst:
+
+- **Einzelne Systeme:** Die Person sieht nur diese, auch einzelne Subdomains, und kann sie starten, stoppen, aktualisieren und die Logs lesen.
+- **Alles:** alle Systeme und Domains, auch Repositories verbinden. Das ist fast so viel wie root auf dem Server.
+
+Zugriff vergeben können nur Inhaber, auch „Alles“ reicht dafür nicht. Entzogen gilt sofort. Gespeichert wird in `serverpanel/data/access.json`. Inhaber selbst ändert man nur in `serverpanel/.env`.
+Rechte aus `users` in `services.json` gelten weiter und stehen in der Liste als fest eingetragen.
+
 ## Sicherheit
 
-- Anmeldung nur mit Discord und nur für `ADMIN_IDS`. Jede Aktion steht mit Person und Zeit im Log (`docker logs ayvo-serverpanel`).
+- Anmeldung nur mit Discord, für `ADMIN_IDS` (Inhaber) und Personen, die unter **Zugriff** eingetragen sind. Jede Aktion steht mit Person und Zeit im Log (`docker logs ayvo-serverpanel`).
 - Steuerbar ist nur, was in `services.json` steht. Löschen, Terminal im Container und Images sind bewusst nicht dabei.
 - Der Docker-Zugriff der Verwaltung ist so mächtig wie Root auf dem Server. `ADMIN_IDS` klein halten, Discord-Konten mit 2FA.
 - Das Update der Verwaltung selbst geht per SSH: `cd /opt/ayvo && git pull && docker compose up -d --build serverpanel`.

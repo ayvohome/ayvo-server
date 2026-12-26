@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DOMAINS, createSites, parseName, parsePort, routeFile } from './sites.js';
-import { canUse, parseBranch, parseRepo, demux, findService, hookTargets, sign, verify, verifyHook } from './lib.js';
+import { createAccess, parseId } from './access.js';
+import { parseBranch, parseRepo, demux, findService, hookTargets, sign, verify, verifyHook } from './lib.js';
 
 const S = 'x'.repeat(32);
 const t = sign(S, '123', 1000, 5000);
@@ -31,9 +32,34 @@ assert.ok(!verifyHook('geheim', Buffer.from('{"ref":"x"}'), goodSig), 'veränder
 const gs = [{ container: 'a', update: 'x', github: { repo: 'Org/Repo', branch: 'main' } }, { container: 'b', github: { repo: 'Org/Repo' } }, { container: 'c', update: 'x', github: { repo: 'Org/Repo', branch: 'dev' } }];
 assert.deepEqual(hookTargets(gs, 'org/repo', 'refs/heads/main').map((s) => s.container), ['a'], 'nur passender Zweig mit Update');
 assert.deepEqual(hookTargets(gs, 'andere/repo', 'refs/heads/main'), []);
-const adm = new Set(['1']), shop = { container: 's', users: ['2'] };
-assert.ok(canUse(adm, '1', shop) && canUse(adm, '2', shop), 'Leitung und freigegebene Person');
-assert.ok(!canUse(adm, '3', shop) && !canUse(adm, '2', { container: 'x' }) && !canUse(adm, '2', { container: 'x', users: ['9'] }), 'alle anderen nicht, auch nicht bei fremden Containern');
+const [A, B, C, D] = ['1', '2', '3', '4'].map((n) => n.repeat(18)), accDir = await mkdtemp(join(tmpdir(), 'ayvo-access-'));
+try {
+  let systems = [{ container: 'bot' }, { container: 'shop', users: [B] }, { container: 'ayvo-site-neu' }];
+  const [bot, shop, neu] = systems, o = { file: join(accDir, 'data', 'access.json'), owners: new Set([A]), services: () => systems };
+  let acc = await createAccess(o);
+  assert.ok(acc.isOwner(A) && acc.can(A, bot) && acc.can(B, shop) && acc.known(B), 'Inhaber alles, services.json gilt weiter');
+  assert.ok(!acc.can(B, bot) && !acc.known(C) && !acc.isAdmin(B), 'alle anderen nichts');
+  await acc.set({ id: C, name: 'Cem', containers: ['ayvo-site-neu', 'gibtsnicht'] });
+  assert.ok(acc.can(C, neu) && !acc.can(C, bot) && !acc.isAdmin(C), 'nur ausgewählte Systeme');
+  assert.deepEqual(acc.list().find((p) => p.id === C).containers, ['ayvo-site-neu'], 'Unbekanntes fällt weg');
+  await acc.set({ id: D, name: 'Dana', admin: true });
+  assert.ok(acc.isAdmin(D) && acc.can(D, bot) && !acc.isOwner(D), 'voller Zugriff, aber kein Inhaber');
+  await acc.seen(D, 'dana.x'); await acc.seen('9'.repeat(18), 'fremd');
+  acc = await createAccess(o);
+  assert.ok(acc.isAdmin(D) && acc.can(C, neu) && acc.list().find((p) => p.id === D).discord === 'dana.x', 'bleibt nach einem Neustart');
+  assert.equal(acc.list().length, 4, 'Fremde werden nicht gespeichert');
+  await assert.rejects(acc.set({ id: A, name: 'x', containers: ['bot'] }), /ADMIN_IDS/, 'Inhaber lassen sich nicht herabstufen');
+  await assert.rejects(acc.remove(A)); await assert.rejects(acc.remove('__proto__'));
+  await assert.rejects(acc.set({ id: C, name: 'x', admin: 'true' }), /mindestens ein System/, 'admin nur bei echtem true');
+  await assert.rejects(acc.set({ id: C, name: 'x', admin: true, isNew: true }), /gibt es schon/, 'Hinzufügen überschreibt niemanden');
+  await acc.forget('ayvo-site-neu'); assert.ok(!acc.known(C), 'entfernte Subdomain: Recht verfällt');
+  await acc.remove(D); assert.ok(!acc.known(D), 'entzogen gilt sofort');
+  await Promise.all([acc.set({ id: C, name: 'C', containers: ['bot'] }), acc.set({ id: D, name: 'D', containers: ['bot'] })]);
+  acc = await createAccess(o); assert.ok(acc.can(C, bot) && acc.can(D, bot), 'gleichzeitiges Speichern verliert nichts');
+  await writeFile(o.file, '{kaputt'); const log = console.error; console.error = () => {}; acc = await createAccess(o); console.error = log;
+  assert.ok(acc.isOwner(A) && !acc.known(C) && existsSync(`${o.file}.kaputt`), 'beschädigte Datei: nur Inhaber');
+  for (const v of ['', '123', 'abc', '1'.repeat(21), '__proto__']) assert.equal(parseId(v), null);
+} finally { await rm(accDir, { recursive: true, force: true }); }
 assert.equal(parseRepo('ayvohome/ayvo-shop'), 'ayvohome/ayvo-shop');
 assert.equal(parseRepo('https://github.com/CSchramme/ayvo-web-bot.git'), 'CSchramme/ayvo-web-bot');
 assert.equal(parseRepo('github.com/x/y/tree/main'), 'x/y');

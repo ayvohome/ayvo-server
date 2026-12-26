@@ -23,10 +23,10 @@
 </header>
 <div class="shell">
   <nav class="rack" aria-label="Systeme">
+    <p class="eyebrow" id="dom-label" hidden>Verwaltung</p>
+    <ol id="rack-dom" class="rack-list" hidden></ol>
     <p class="eyebrow">Systeme</p>
     <ol id="rack" class="rack-list"></ol>
-    <p class="eyebrow" id="dom-label" hidden>Adressen</p>
-    <ol id="rack-dom" class="rack-list"></ol>
   </nav>
   <main id="main" class="main" tabindex="-1"></main>
 </div>
@@ -53,6 +53,19 @@
     <details class="more"><summary>Branch und Port</summary><div class="fld-2"><label class="fld"><span>Branch</span><input name="branch" value="main" autocomplete="off" autocapitalize="none" spellcheck="false"></label><label class="fld"><span>Port</span><input name="port" value="3000" inputmode="numeric" autocomplete="off"></label></div></details>
     <p id="add-state" class="hint add-state" role="status"></p>
     <button class="btn btn-primary" type="submit" id="add-go">Anlegen und starten</button>
+  </form>
+</dialog>
+<dialog id="acc" class="small" aria-labelledby="acc-title">
+  <header class="dlg-head"><h2 id="acc-title"></h2><form method="dialog"><button class="icon-btn" aria-label="Schließen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form></header>
+  <form class="dlg-body" id="acc-form">
+    <label class="fld"><span>Name</span><input name="name" required maxlength="40" autocomplete="off" placeholder="Wie heißt die Person?"></label>
+    <label class="fld"><span>Discord-ID</span><input name="id" required inputmode="numeric" pattern="\s*[0-9]{17,20}\s*" title="17 bis 20 Ziffern" autocomplete="off" aria-describedby="acc-id"><small id="acc-id" class="hint">In Discord unter Erweitert den Entwicklermodus einschalten, dann Rechtsklick auf die Person und „Benutzer-ID kopieren“.</small></label>
+    <fieldset class="pick"><legend>Zugriff auf</legend>
+      <div class="seg"><label><input type="radio" name="role" value="teil" checked><span>Einzelne Systeme</span></label><label><input type="radio" name="role" value="alles"><span>Alles</span></label></div>
+    </fieldset>
+    <div id="acc-part"><p class="hint">Starten, stoppen, neu starten, aktualisieren und Logs lesen. In Logs können Namen und Nachrichten stehen.</p><ul id="acc-list" class="sw-list"></ul></div>
+    <p id="acc-all" class="warn-note" hidden>Alle Systeme und Domains, auch fremde Repositories verbinden. Das ist fast so viel wie root auf dem Server. Nur für Leute mit 2FA in Discord. Zugriff an andere vergeben kann die Person nicht.</p>
+    <div class="acts"><p id="acc-state" role="alert"></p><button class="btn btn-primary" type="submit" id="acc-go"></button><span id="acc-del"></span></div>
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
