@@ -46,8 +46,8 @@
 <dialog id="add" class="small" aria-labelledby="add-title">
   <header class="dlg-head"><h2 id="add-title">Neue Subdomain</h2><form method="dialog"><button class="icon-btn" aria-label="Schließen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form></header>
   <form class="dlg-body" id="add-form">
-    <label class="fld"><span>Subdomain</span><input name="name" required maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" title="Buchstaben, Zahlen und Bindestrich" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="status" aria-describedby="add-host"><small id="add-host" class="hint"></small></label>
-    <label class="fld"><span>Name</span><input name="label" required maxlength="40" autocomplete="off" placeholder="Statusseite"></label>
+    <label class="fld"><span>Subdomain</span><input name="name" required maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" title="Buchstaben, Zahlen und Bindestrich" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="blog" aria-describedby="add-host"><small id="add-host" class="hint"></small></label>
+    <label class="fld"><span>Name</span><input name="label" required maxlength="40" autocomplete="off" placeholder="Ayvo Blog"></label>
     <label class="fld"><span>GitHub-Repository</span><input name="repo" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Besitzer/Name" aria-describedby="add-repo"></label>
     <p id="add-repo" class="hint">Noch keins da? <a id="add-new" href="https://github.com/new" target="_blank" rel="noopener">Bei GitHub anlegen</a>, oder das Feld leeren und später verbinden.</p>
     <details class="more"><summary>Branch und Port</summary><div class="fld-2"><label class="fld"><span>Branch</span><input name="branch" value="main" autocomplete="off" autocapitalize="none" spellcheck="false"></label><label class="fld"><span>Port</span><input name="port" value="3000" inputmode="numeric" autocomplete="off"></label></div></details>

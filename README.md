@@ -8,7 +8,7 @@ automatischem HTTPS. Caddy hat keine Größenbegrenzung für Uploads, der Fehler
 ## Einmal einrichten
 
 1. Server mit Docker (Ubuntu/Debian: `curl -fsSL https://get.docker.com | sh`), Ports 80 und 443 offen.
-2. DNS: Diese Adressen zeigen mit einem A-Eintrag auf die IP des Servers: `DOMAIN`, `www`, `team`, `developers`, `drive`, `beta`, `email`, `server`.
+2. DNS (ohne Cloudflare Tunnel): Diese Adressen zeigen mit einem A-Eintrag auf die IP des Servers: `DOMAIN`, `www`, `team`, `developers`, `drive`, `beta`, `email`, `server`.
    Die Mail-Einträge (MX, SPF, DKIM) beim Mail-Anbieter bleiben unverändert.
 3. Projekt holen: `git clone <Repo> /opt/ayvo && cd /opt/ayvo` (der Pfad `/opt/ayvo` muss genau so heißen, die Verwaltung braucht ihn für Updates)
 4. **`.env`** (Bot) vom alten Server hierher kopieren und zwei Dinge ergänzen: `DOMAIN=ayvo-home.eu` und `SESSION_SECRET=` (langer Zufallswert, sonst

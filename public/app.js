@@ -321,7 +321,7 @@ function domainPage(d) {
           (d.own || d.extra) && confirmBtn('btn-danger', d.extra ? 'stop' : 'restart', d.extra ? 'Subdomain entfernen' : 'Zurück zum Bot', 'Klick zum Bestätigen', (b) => act(b, 'release', {}, 'Wird umgestellt …', d.extra ? 'Subdomain entfernt' : 'Der gemeinsame Bot liefert die Adresse wieder aus')))),
       d.switchable && h('article', { className: 'card' }, h('h3', {}, 'So muss das Repository aussehen'),
         h('ol', {}, h('li', {}, 'Mit Dockerfile wird es genau so gebaut. Ohne Dockerfile gehen auch ein Node-Projekt mit „npm start“ oder fertige Seiten mit index.html.'), h('li', {}, 'Die Anwendung hört auf den Port aus der Umgebungsvariable PORT.'), h('li', {}, 'Umgeschaltet wird erst, wenn die neue Version antwortet. Sonst bleibt alles beim Alten.'))),
-      d.extra && h('article', { className: 'card' }, h('h3', {}, 'DNS-Eintrag'), h('p', {}, `Gibt es beim Domain-Anbieter schon einen A-Eintrag *.${S.domain} auf diesen Server, ist nichts zu tun. Sonst lege einen A-Eintrag für ${d.hosts[0]} an. Das Zertifikat holt der Webserver selbst.`)))];
+      d.extra && h('article', { className: 'card' }, h('h3', {}, 'DNS-Eintrag'), h('p', {}, `Mit dem Eintrag *.${S.domain} bei Cloudflare ist nichts zu tun: Neue Adressen laufen automatisch über den Tunnel, HTTPS macht Cloudflare. Nur wenn ${d.hosts[0]} dort schon einen eigenen Eintrag hat, gilt der zuerst.`)))];
 }
 // Neue Subdomain: Adresse, Repository, Container, Proxy und HTTPS in einem Schritt. Das Repository wird nach dem Muster <Besitzer>/ayvo-<subdomain> vorgeschlagen.
 const addForm = $('#add-form'), AF = addForm.elements;
