@@ -1,4 +1,4 @@
-// Server-Verwaltung: kleine Website zum Steuern der Docker-Container (Bot, Mail ...). Anmeldung mit Discord, nur ADMIN_IDS und wer dort unter Zugriff eingetragen ist.
+// Server-Verwaltung: kleine Website zum Steuern der Docker-Container (Bot, Mail ...). Anmeldung mit Discord oder E-Mail (mail.js), nur ADMIN_IDS und wer dort unter Zugriff eingetragen ist.
 // Läuft selbst im Container mit dem Docker-Socket. Ohne Abhängigkeiten, nur Node.
 import { lookup } from 'node:dns/promises';
 import { createServer, request } from 'node:http';
@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createSites, parseName, parsePort } from './sites.js';
 import { createAccess } from './access.js';
+import { createMail } from './mail.js';
 import { ACTIONS, demux, findService, hookTargets, parseBranch, parseRepo, sign, verify, verifyHook } from './lib.js';
 
 const env = (k, d) => process.env[k]?.trim() || d;
@@ -213,6 +214,32 @@ const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/ja
   '/logo.svg': ['logo.svg', 'image/svg+xml'], '/logo-hell.svg': ['logo-hell.svg', 'image/svg+xml'], '/geist.svg': ['geist.svg', 'image/svg+xml'],
   '/mark.png': ['mark.png', 'image/png'], '/favicon.png': ['favicon.png', 'image/png'], '/ayvo.woff2': ['ayvo.woff2', 'font/woff2'], '/figtree.woff2': ['figtree.woff2', 'font/woff2'] };
 
+const mail = await createMail({ file: fileURLToPath(new URL('./data/mail.json', import.meta.url)), bot: env('BOT_URL', 'http://bot:3000').replace(/\/$/, '') });
+const ipOf = (req) => String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress).split(',').pop().trim();
+const session = (id) => cookie('sv', sign(SECRET, id, 12 * 3600e3), 12 * 3600);
+const foreign = (req) => !req.headers['content-type']?.startsWith('application/json') || (req.headers.origin && req.headers.origin !== PUBLIC_URL); // CSRF: nur JSON, nur von der eigenen Adresse
+/** Anmelden (who leer) oder, mit bestehender Sitzung, für sich freischalten. */
+async function mailApi(req, res, step, who) {
+  const b = await readJson(req), ip = ipOf(req);
+  if (step === 'login') {
+    const [code, out, token] = await mail.login(b, ip);
+    if (token) res.setHeader('Set-Cookie', cookie('mail', token, 600));
+    return send(res, code, out);
+  }
+  const { err, id, rev } = await mail.code(b, ip, cookies(req).mail);
+  if (err) return send(res, ...err);
+  if (who) {
+    if (id !== who) return send(res, 403, { error: 'Diese E-Mail gehört zu einem anderen Discord-Konto als dem, mit dem du hier angemeldet bist.' });
+    await mail.allow(id, rev); audit(id, 'E-Mail-Anmeldung freigeschaltet');
+  } else {
+    if (!access.known(id)) { audit(id, 'Anmeldung mit E-Mail abgelehnt'); return send(res, 403, { error: 'Kein Zugriff. Die Server-Verwaltung ist nur für die Leitung und freigegebene Personen.' }); }
+    if (!mail.valid(id, rev)) { await mail.remove(id); audit(id, 'Anmeldung mit E-Mail abgelehnt: nicht freigeschaltet'); return send(res, 403, { error: 'Melde dich hier einmal mit Discord an und schalte die E-Mail-Anmeldung frei. Das ist auch nach einem neuen Passwort nötig.' }); }
+    audit(id, 'angemeldet mit E-Mail');
+  }
+  res.setHeader('Set-Cookie', [cookie('mail', '', 0), ...(who ? [] : [session(id)])]);
+  return send(res, 200, { ok: true });
+}
+
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, PUBLIC_URL);
@@ -231,7 +258,7 @@ createServer(async (req, res) => {
       if (!me?.id || !access.known(me.id)) { audit(me?.id ?? '?', 'Anmeldung abgelehnt'); return send(res, 403, 'Kein Zugriff. Die Server-Verwaltung ist nur für die Leitung und freigegebene Personen.', 'text/plain'); }
       audit(me.id, 'angemeldet');
       await access.seen(me.id, me.username).catch((e) => console.error('[Zugriff]', e.message));
-      res.writeHead(302, { ...HEAD, Location: '/', 'Set-Cookie': [cookie('sv', sign(SECRET, me.id, 12 * 3600e3), 12 * 3600), cookie('oauth', '', 0)] });
+      res.writeHead(302, { ...HEAD, Location: mail.allowed(me.id) ? '/' : '/?mail=1', 'Set-Cookie': [session(me.id), cookie('oauth', '', 0)] }); // mail=1: fragt nach der E-Mail-Anmeldung
       return res.end();
     }
     if (req.method === 'GET' && FILES[path]) {
@@ -241,13 +268,16 @@ createServer(async (req, res) => {
       return send(res, 200, data.toString(), type);
     }
     if (req.method === 'POST' && path === '/hook/github') return githubHook(req, res);
+    const pub = req.method === 'POST' && path.match(/^\/mail\/(login|code)$/);
+    if (pub) return foreign(req) ? send(res, 403, { error: 'Nicht erlaubt.' }) : await mailApi(req, res, pub[1], null);
     if (!path.startsWith('/api/')) return send(res, 404, 'Nicht gefunden', 'text/plain');
     const who = verify(SECRET, cookies(req).sv);
     if (!who || !access.known(who)) return send(res, 401, { error: 'Nicht angemeldet.' });
-    if (req.method === 'POST') { // CSRF: nur JSON, nur von der eigenen Adresse
-      if (!req.headers['content-type']?.startsWith('application/json') || (req.headers.origin && req.headers.origin !== PUBLIC_URL)) return send(res, 403, { error: 'Nicht erlaubt.' });
-    }
-    if (req.method === 'GET' && path === '/api/services') return send(res, 200, { services: await overview(who), owner: access.isOwner(who) });
+    if (req.method === 'POST' && foreign(req)) return send(res, 403, { error: 'Nicht erlaubt.' });
+    const own = req.method === 'POST' && path.match(/^\/api\/mail\/(login|code|remove)$/);
+    if (own && own[1] === 'remove') { await mail.remove(who); audit(who, 'E-Mail-Anmeldung abgeschaltet'); return send(res, 200, { ok: true }); }
+    if (own) return await mailApi(req, res, own[1], who);
+    if (req.method === 'GET' && path === '/api/services') return send(res, 200, { services: await overview(who), owner: access.isOwner(who), mail: mail.allowed(who) });
     if (path === '/api/access' || path.startsWith('/api/access/')) return await accessApi(req, res, path, who);
     if (path === '/api/domains' || path.startsWith('/api/domains/')) return await domainApi(req, res, path, who);
     const m = path.match(/^\/api\/services\/([\w.-]+)\/(logs|git|github|start|stop|restart|update)$/);

@@ -135,4 +135,21 @@ try {
   assert.ok(sites.get('zwei') && !sites.get('zwei').own && !existsSync(join(tmp, 'sites', '_routes', 'site-zwei.caddy')), 'Bau gescheitert: Adresse bleibt zum erneuten Versuch, nichts umgeleitet');
   await sites.release('zwei');
 } finally { await rm(tmp, { recursive: true, force: true }); }
+// Anmeldung mit E-Mail: der Bot prüft Passwort und Code, freigeschaltet wird hier
+{
+  const { createMail } = await import('./mail.js'), dir = await mkdtemp(join(tmpdir(), 'sv-mail-')), file = join(dir, 'data', 'mail.json'), T = 'a'.repeat(48), ID = '123456789012345678', seen = [];
+  let reply = () => Response.json({ ok: true }, { headers: { 'Set-Cookie': `__Host-ayvo_code=${T}; Path=/; HttpOnly` } });
+  const get = async (url, o) => { seen.push([url, o]); return reply(); };
+  let m = await createMail({ file, bot: 'http://bot:3000', get });
+  assert.deepEqual(await m.login({ email: 'a@b.de', password: 'x' }, '1.2.3.4'), [200, { ok: true }, T]);
+  assert.equal(seen[0][0], 'http://bot:3000/auth/email/login'); assert.equal(seen[0][1].headers['X-Forwarded-For'], '1.2.3.4', 'die Bremse beim Bot zählt je echter Adresse');
+  assert.equal((await m.code({ code: '1' }, 'x', undefined)).err[0], 410); assert.equal(seen.length, 1);
+  reply = () => Response.json({ ok: true, uid: ID, rev: 'eins' }); assert.deepEqual(await m.code({ code: '123456' }, 'x', T), { id: ID, rev: 'eins' });
+  assert.equal(m.valid(ID, 'eins'), false, 'ohne Freischaltung kein Zugang'); await m.allow(ID, 'eins');
+  m = await createMail({ file, bot: 'http://bot:3000', get }); assert.ok(m.valid(ID, 'eins')); assert.equal(m.valid(ID, 'zwei'), false, 'neues Passwort: Freischaltung verfällt'); assert.equal(m.valid('constructor', 'eins'), false);
+  assert.ok(!(await readFile(file, 'utf8')).includes('eins')); await m.remove(ID); assert.equal(m.allowed(ID), false);
+  reply = () => Response.json({ error: 'Der Code stimmt nicht.' }, { status: 400 }); assert.deepEqual((await m.code({ code: '1' }, 'x', T)).err, [400, { error: 'Der Code stimmt nicht.' }]);
+  for (const r of [() => { throw new Error('weg'); }, () => new Response('nix', { status: 404 }), () => Response.json({ ok: true })]) { reply = r; assert.equal((await m.login({}, 'x'))[0], 503); assert.equal((await m.code({}, 'x', T)).err[0], 503); }
+  await rm(dir, { recursive: true, force: true });
+}
 console.log('serverpanel ok');

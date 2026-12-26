@@ -44,7 +44,8 @@ Rechte aus `users` in `services.json` gelten weiter und stehen in der Liste als 
 
 ## Sicherheit
 
-- Anmeldung nur mit Discord, für `ADMIN_IDS` (Inhaber) und Personen, die unter **Zugriff** eingetragen sind. Jede Aktion steht mit Person und Zeit im Log (`docker logs ayvo-serverpanel`).
+- Anmeldung mit Discord, auf Wunsch auch mit E-Mail, Passwort und Code (dasselbe Konto wie im Team-Panel, der Bot prüft es unter `BOT_URL`, Standard `http://bot:3000`). Jede Person schaltet das nach einer Discord-Anmeldung selbst frei (`data/mail.json`), nach einem neuen Passwort noch einmal. Ist der Bot aus, geht nur Discord.
+- Zugang nur für `ADMIN_IDS` (Inhaber) und Personen, die unter **Zugriff** eingetragen sind. Jede Aktion steht mit Person und Zeit im Log (`docker logs ayvo-serverpanel`).
 - Steuerbar ist nur, was in `services.json` steht. Löschen, Terminal im Container und Images sind bewusst nicht dabei.
 - Der Docker-Zugriff der Verwaltung ist so mächtig wie Root auf dem Server. `ADMIN_IDS` klein halten, Discord-Konten mit 2FA.
 - Das Update der Verwaltung selbst geht per SSH: `cd /opt/ayvo && git pull && docker compose up -d --build serverpanel`.

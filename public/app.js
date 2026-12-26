@@ -424,9 +424,9 @@ function render(full) {
 
 async function refresh() {
   try {
-    const { services, owner } = await api('/api/services');
+    const { services, owner, mail } = await api('/api/services');
     $('#gate').hidden = true;
-    S.list = services; S.owner = !!owner;
+    S.list = services; S.owner = !!owner; S.mail = !!mail;
     for (const s of services) {
       const hs = (S.hist[s.container] ??= { cpu: [], mem: [] });
       if (s.cpu != null) { hs.cpu = [...hs.cpu, s.cpu].slice(-40); hs.mem = [...hs.mem, s.mem / 1048576].slice(-40); }
@@ -437,9 +437,52 @@ async function refresh() {
   } catch (e) { if (!e.auth) toast(e.message); return false; }
 }
 
+// ---------- Anmeldung mit E-Mail ----------
+/** Zwei Schritte in box: E-Mail und Passwort, dann der Code. base: '/mail' (anmelden) oder '/api/mail' (für sich freischalten). */
+function mailForm(box, { base, intro, button, done, back }, email = '') {
+  const field = (label, attrs) => h('label', { className: 'fld' }, h('span', {}, label), h('input', { required: true, ...attrs }));
+  const step = (text, fields, label, send, link) => {
+    const err = h('p', { className: 'mail-err', role: 'alert' }), go = h('button', { className: 'btn btn-primary', type: 'submit' }, label);
+    const form = h('form', { onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = ''; go.disabled = true;
+      try { await send(Object.fromEntries(new FormData(form))); } catch (x) { err.textContent = x.message; } finally { go.disabled = false; }
+    } }, h('p', { className: 'hint' }, ...text), ...fields, err, go, link && h('button', { className: 'btn', type: 'button', onclick: link[1] }, link[0]));
+    box.replaceChildren(form); form.querySelector('input:placeholder-shown, input')?.focus();
+  };
+  const post = async (path, body) => {
+    const r = await fetch(`${base}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null), j = await r?.json().catch(() => null);
+    if (!r?.ok) throw new Error(j?.error ?? 'Der Server ist gerade nicht erreichbar.');
+  };
+  step(intro, [field('E-Mail', { name: 'email', type: 'email', autocomplete: 'username', maxLength: 254, value: email }), field('Passwort', { name: 'password', type: 'password', autocomplete: 'current-password', maxLength: 200 })], 'Weiter', async (f) => {
+    await post('login', f);
+    step(['Wir haben einen Code an ', h('strong', {}, f.email), ' geschickt. Er gilt 10 Minuten.'], [field('Code aus der Mail', { name: 'code', inputMode: 'numeric', autocomplete: 'one-time-code', pattern: '\\s*([0-9]\\s*){6}', title: '6 Ziffern', maxLength: 12, className: 'code-in' })], button, async (c) => { await post('code', c); done(); }, ['Zurück', () => mailForm(box, { base, intro, button, done, back }, f.email)]);
+  }, back);
+}
+const kontoLink = (label) => h('a', { href: `https://${location.hostname.replace(/^[^.]+/, 'team')}/konto`, target: '_blank', rel: 'noopener' }, label);
+function openMail(asked) {
+  const box = $('#mail-body'), close = () => $('#mail').close();
+  const allow = () => mailForm(box, { base: '/api/mail', button: 'Freischalten', back: ['Später', close],
+    intro: [asked ? 'Willst du dich hier auch mit E-Mail anmelden können? ' : '', 'Es gelten E-Mail und Passwort aus dem Team-Panel. Bestätige sie einmal, dann ist der Zugang frei. ', kontoLink('Noch nichts hinterlegt?')],
+    done: () => { S.mail = true; close(); toast('E-Mail-Anmeldung ist freigeschaltet'); } });
+  if (S.mail) box.replaceChildren(h('div', {}, h('p', { className: 'hint' }, 'Du kannst dich hier mit E-Mail, Passwort und Code anmelden. Setzt du im Team-Panel ein neues Passwort, musst du es hier noch einmal freischalten.'),
+    h('button', { className: 'btn', type: 'button', onclick: allow }, 'Neu freischalten'),
+    h('button', { className: 'btn btn-danger', type: 'button', onclick: async () => { try { await api('/api/mail/remove', true); S.mail = false; close(); toast('E-Mail-Anmeldung ist abgeschaltet'); } catch (e) { toast(e.message); } } }, 'Abschalten')));
+  else allow();
+  $('#mail').showModal(); box.querySelector('input')?.focus();
+}
+for (const b of document.querySelectorAll('[data-mail-open]')) b.addEventListener('click', () => openMail());
+$('#gate-mail').addEventListener('click', () => {
+  const box = $('#gate-form'), show = (on) => { box.hidden = !on; for (const e of [$('#gate-mail'), $('#gate .btn-primary[href]')]) e.hidden = on; };
+  show(true);
+  mailForm(box, { base: '/mail', button: 'Anmelden', intro: ['Danach schicken wir dir einen Code per Mail.'], done: () => location.replace('/'), back: ['Mit Discord anmelden', () => { box.replaceChildren(); show(false); }] });
+});
+const askMail = new URLSearchParams(location.search).has('mail');
+if (askMail) history.replaceState(null, '', `/${location.hash}`);
+
 if (await refresh()) {
   const m = location.hash.match(/^#domain(?:s|-(.+))$/);
   if (location.hash === '#zugriff' && S.owner) openAccess();
   else if (m && S.list.some((s) => s.admin)) openDomain(m[1] ? decodeURIComponent(m[1]) : 'domains'); else render(true);
+  if (askMail && !S.mail) openMail(true);
 }
 setInterval(async () => { if (document.hidden || $('#out').open || $('#add').open || $('#acc').open || !(await refresh())) return; render(false); }, 8000);

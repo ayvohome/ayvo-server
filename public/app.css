@@ -363,3 +363,15 @@ dialog.small .btn-primary { justify-content: center; }
   .rack-foot .unit { grid-template-columns: 14px 1fr; min-height: 44px; }
 }
 @media (max-width: 760px) { .rack-foot, .rack .eyebrow { display: none; } .top-theme { flex: none; margin-left: 0; } .unit { border-radius: 999px; } }
+
+/* Anmeldung mit E-Mail */
+.gate .btn[hidden], .mail-box[hidden] { display: none; }
+.gate .mail-box { width: 100%; }
+.mail-box > * { display: grid; gap: 12px; }
+#mail .mail-box { padding: 8px 24px 24px; }
+.mail-box .fld { margin: 0; }
+.mail-box .btn { width: 100%; justify-content: center; }
+.mail-box strong { color: var(--text); overflow-wrap: anywhere; }
+.mail-err { margin: 0; color: var(--off); font-size: 14px; font-weight: 600; }
+.mail-err:empty { display: none; }
+.fld input.code-in { height: 64px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: .3em; }
