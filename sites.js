@@ -30,10 +30,12 @@ export const hostsOf = (name, domain) => (name === '@' ? [domain, `www.${domain}
 
 /** Caddy-Regel einer Domain. Bekannte Adressen stehen schon im Hauptblock (route-*), neue bekommen einen eigenen Block (site-*). */
 export function routeFile(entry, domain) {
-  const hosts = hostsOf(entry.name, domain).join(' '), to = `${containerOf(entry.name)}:${entry.port}`, id = `site_${slug(entry.name).replaceAll('-', '_')}`;
+  const list = hostsOf(entry.name, domain), hosts = list.join(' '), to = `${containerOf(entry.name)}:${entry.port}`, id = `site_${slug(entry.name).replaceAll('-', '_')}`;
+  // Echte Besucher-Adresse und HTTPS weitergeben, wie (weiter) im Caddyfile. {$CADDY_SCHEME} ist leer oder http:// (Cloudflare Tunnel)
+  const proxy = (tab) => `${tab}reverse_proxy ${to} {\n${tab}\theader_up X-Forwarded-For {client_ip}\n${tab}\theader_up X-Forwarded-Proto https\n${tab}}\n`;
   return entry.extra
-    ? { file: `site-${slug(entry.name)}.caddy`, text: `${hosts} {\n\tencode zstd gzip\n\timport schutz\n\treverse_proxy ${to}\n}\n` }
-    : { file: `route-${slug(entry.name)}.caddy`, text: `@${id} host ${hosts}\nhandle @${id} {\n\treverse_proxy ${to}\n}\n` };
+    ? { file: `site-${slug(entry.name)}.caddy`, text: `${list.map((h) => `{$CADDY_SCHEME}${h}`).join(', ')} {\n\tencode zstd gzip\n\timport schutz\n${proxy('\t')}}\n` }
+    : { file: `route-${slug(entry.name)}.caddy`, text: `@${id} host ${hosts}\nhandle @${id} {\n${proxy('\t')}}\n` };
 }
 
 /**
@@ -121,7 +123,24 @@ export async function createSites({ run, root, stateFile, domain, buildDir, wait
     busy = name;
     try { return await fn(); } finally { busy = null; }
   }
+  /** Beim Start: Regeln auf den aktuellen Stand bringen und fehlende Container neu bauen (z.B. nach einem Umzug auf einen neuen Server). */
+  async function sync() {
+    const out = [], own = Object.entries(state.own).filter(([name]) => find(name));
+    let changed = false;
+    for (const [name, o] of own) {
+      const { file, text } = routeFile({ name, port: o.port, extra: find(name).extra }, domain), path = join(routes, file);
+      if (await readFile(path, 'utf8').catch(() => null) === text) continue;
+      await mkdir(routes, { recursive: true }); await writeFile(path, text); changed = true;
+    }
+    if (changed) { const r = await run('docker', ['exec', caddy, 'caddy', 'reload', '--config', '/etc/caddy/Caddyfile']); out.push(`Webserver-Regeln aktualisiert${r.code ? `, Neuladen fehlgeschlagen: ${r.out.slice(-300)}` : ''}`); }
+    for (const [name, o] of own) {
+      if ((await run('docker', ['inspect', containerOf(name)])).code === 0) continue;
+      out.push(await once(name, () => deploy(name, o)).then(() => `${containerOf(name)} neu gebaut`, (e) => `${containerOf(name)}: ${e.message}`));
+    }
+    return out;
+  }
   return {
+    sync,
     services, list: () => all().map(view), get: (name) => { const d = find(name); return d && view(d); },
     busy: () => busy,
     deploy: (name, o) => once(name, () => deploy(name, o)),

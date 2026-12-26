@@ -159,33 +159,42 @@ async function domainApi(req, res, path, who) {
     if (!o.repo || !o.branch || !o.port) return send(res, 400, { error: 'Bitte „Besitzer/Name“ (oder die GitHub-Adresse), einen gültigen Branch und einen Port angeben.' });
     if (sites.busy()) return send(res, 409, { error: 'Es wird gerade eine Domain umgestellt. Bitte warte, bis das fertig ist.' });
     audit(who, `domain neu ${name} → ${o.repo}@${o.branch}`);
-    try {
+    return slow(res, async () => { try {
       const output = await sites.create(name, label, o), domain = sites.get(name);
-      return send(res, 200, { ok: true, domain, dns: await lookup(domain.hosts[0]).then(() => true, () => false), output: output.slice(-4000) });
+      return [200, { ok: true, domain, dns: await lookup(domain.hosts[0]).then(() => true, () => false), output: output.slice(-4000) }];
     } catch (e) {
       audit(who, `domain ${name} Fehler: ${e.message}`);
-      return send(res, e.status ?? 200, { ok: false, domain: sites.get(name), error: e.message, output: (e.log ?? [e.message]).join('\n').slice(-4000) });
-    }
+      return [e.status ?? 200, { ok: false, domain: sites.get(name), error: e.message, output: (e.log ?? [e.message]).join('\n').slice(-4000) }];
+    } });
   }
   const m = path.match(/^\/api\/domains\/([a-z0-9@-]+)\/(connect|release)$/), d = m && sites.get(m[1]);
   if (!d) return send(res, 404, { error: 'Diese Domain gibt es nicht.' });
   if (!d.switchable) return send(res, 400, { error: 'Diese Domain hat schon ein eigenes System. Das Repository änderst du dort.' });
   if (sites.busy()) return send(res, 409, { error: 'Es wird gerade eine Domain umgestellt. Bitte warte, bis das fertig ist.' });
-  try {
-    if (m[2] === 'release') { audit(who, `domain ${d.name} zurück`); return send(res, 200, { ok: true, output: await sites.release(d.name) }); }
+  return slow(res, async () => { try {
+    if (m[2] === 'release') { audit(who, `domain ${d.name} zurück`); return [200, { ok: true, output: await sites.release(d.name) }]; }
     const repo = parseRepo(b.repo), branch = parseBranch(b.branch || 'main'), port = parsePort(b.port);
-    if (!repo || !branch || !port) return send(res, 400, { error: 'Bitte „Besitzer/Name“ (oder die GitHub-Adresse), einen gültigen Branch und einen Port angeben.' });
+    if (!repo || !branch || !port) return [400, { error: 'Bitte „Besitzer/Name“ (oder die GitHub-Adresse), einen gültigen Branch und einen Port angeben.' }];
     audit(who, `domain ${d.name} → ${repo}@${branch}`);
     const output = await sites.deploy(d.name, { repo, branch, port });
     probes.delete(d.hosts[0]);
-    return send(res, 200, { ok: true, output: output.slice(-4000) });
-  } catch (e) { audit(who, `domain ${d.name} Fehler: ${e.message}`); return send(res, e.status ?? 200, { ok: false, error: e.message, output: (e.log ?? [e.message]).join('\n').slice(-4000) }); }
+    return [200, { ok: true, output: output.slice(-4000) }];
+  } catch (e) { audit(who, `domain ${d.name} Fehler: ${e.message}`); return [e.status ?? 200, { ok: false, error: e.message, output: (e.log ?? [e.message]).join('\n').slice(-4000) }]; } });
 }
 
 // ---------- Web ----------
 const cookies = (req) => Object.fromEntries(String(req.headers.cookie ?? '').split(/;\s*/).map((c) => c.split(/=(.*)/s).slice(0, 2)));
 const cookie = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${SECURE ? '; Secure' : ''}`;
 const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { ...HEAD, 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
+/** Lange Vorgänge (Update, Umstellung): Ein Proxy davor bricht nach etwa 100 Sekunden Stille ab. Nach 20 Sekunden halten Leerzeichen die Antwort offen, JSON stört das nicht. */
+async function slow(res, work) {
+  let open = false;
+  const timer = setInterval(() => { if (!open) { open = true; res.writeHead(200, { ...HEAD, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' }); } res.write(' '); }, 20_000);
+  try { const [code, body] = await work(); if (open) res.end(JSON.stringify(body)); else send(res, code, body); } catch (e) {
+    if (!open) throw e;
+    console.error(e); res.end(JSON.stringify({ ok: false, error: 'Interner Fehler.' }));
+  } finally { clearInterval(timer); }
+}
 const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/app.css': ['app.css', 'text/css'],
   '/mark.png': ['mark.png', 'image/png'], '/favicon.png': ['favicon.png', 'image/png'], '/ayvo.woff2': ['ayvo.woff2', 'font/woff2'], '/figtree.woff2': ['figtree.woff2', 'font/woff2'] };
 
@@ -241,8 +250,7 @@ createServer(async (req, res) => {
       if (running.has(s.container)) return send(res, 409, { error: 'Es läuft gerade ein Update. Bitte warte, bis es fertig ist.' });
       audit(who, `github ${s.container} ${repo}@${branch}`);
       if (s.site) { // Domain mit eigenem Repository: gleich holen, bauen und umschalten
-        const done = await sites.deploy(s.site, { repo, branch, port: sites.get(s.site).own.port }).then((o) => ({ ok: true, output: o.slice(-4000), github: { repo, branch } }), (e) => ({ ok: false, error: e.message, output: (e.log ?? [e.message]).join('\n').slice(-4000) }));
-        return send(res, 200, done);
+        return slow(res, async () => [200, await sites.deploy(s.site, { repo, branch, port: sites.get(s.site).own.port }).then((o) => ({ ok: true, output: o.slice(-4000), github: { repo, branch } }), (e) => ({ ok: false, error: e.message, output: (e.log ?? [e.message]).join('\n').slice(-4000) }))]);
       }
       let output = '';
       if (s.dir) { // im Projektordner auf das neue Repository und den Branch umstellen (ohne Shell, die Werte sind geprüft)
@@ -266,10 +274,12 @@ createServer(async (req, res) => {
     }
     if (!s.update) return send(res, 400, { error: 'Für diesen Container ist kein Update eingerichtet.' });
     if (running.has(s.container)) return send(res, 409, { error: 'Update läuft schon.' });
-    const r = await runUpdate(s, who);
-    return send(res, 200, { ok: r.code === 0, output: r.out });
+    return await slow(res, async () => { const r = await runUpdate(s, who); return [200, { ok: r.code === 0, output: r.out }]; });
   } catch (err) {
     console.error(err);
     send(res, 500, { error: 'Interner Fehler.' });
   }
-}).listen(PORT, () => console.log(`Server-Verwaltung auf Port ${PORT}`));
+}).listen(PORT, () => {
+  console.log(`Server-Verwaltung auf Port ${PORT}`);
+  sites.sync().then((out) => out.forEach((l) => audit('Start', l)), (e) => console.error('[sync]', e.message));
+});

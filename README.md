@@ -3,6 +3,8 @@
 Alles läuft in Docker auf einem Server: **Bot und Team-Panel**, die **Server-Verwaltung** (`server.<DOMAIN>`) und **Caddy** als Webserver mit
 automatischem HTTPS. Caddy hat keine Größenbegrenzung für Uploads, der Fehler 413 beim Drive entfällt damit.
 
+**Umzug auf einen neuen Server oder Betrieb hinter einem Cloudflare Tunnel:** siehe `umzug/README.md` im Repository des Bots.
+
 ## Einmal einrichten
 
 1. Server mit Docker (Ubuntu/Debian: `curl -fsSL https://get.docker.com | sh`), Ports 80 und 443 offen.

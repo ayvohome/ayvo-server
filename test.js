@@ -45,9 +45,10 @@ for (const bad of ['-x', 'a..b', 'a b', '', 'a;b']) assert.equal(parseBranch(bad
 for (const [v, want] of [['Neu-1', 'neu-1'], ['@', '@'], ['-x', null], ['a.b', null], ['a b', null], ['a;b', null], ['', null]]) assert.equal(parseName(v), want, `Subdomain: ${v}`);
 assert.equal(parsePort(''), 3000); assert.equal(parsePort('70000'), null); assert.equal(parsePort('80;x'), null);
 assert.match(routeFile({ name: '@', port: 3000 }, 'x.eu').text, /@site_root host x\.eu www\.x\.eu\nhandle @site_root/);
-assert.match(routeFile({ name: 'neu', port: 80, extra: true }, 'x.eu').text, /^neu\.x\.eu \{/);
+assert.match(routeFile({ name: 'neu', port: 80, extra: true }, 'x.eu').text, /^\{\$CADDY_SCHEME\}neu\.x\.eu \{/);
+assert.match(routeFile({ name: 'team', port: 80 }, 'x.eu').text, /header_up X-Forwarded-For \{client_ip\}/, 'echte Besucher-Adresse');
 const caddyfile = await readFile(new URL('../Caddyfile', import.meta.url), 'utf8').catch(() => null);
-if (caddyfile) for (const d of DOMAINS) assert.ok(caddyfile.includes(d.name === '@' ? '{$DOMAIN},' : `${d.name}.{$DOMAIN}`), `${d.name} steht im Caddyfile`);
+if (caddyfile) for (const d of DOMAINS) assert.ok(caddyfile.includes(d.name === '@' ? '{$CADDY_SCHEME}{$DOMAIN},' : `{$CADDY_SCHEME}${d.name}.{$DOMAIN}`), `${d.name} steht im Caddyfile`);
 
 const tmp = await mkdtemp(join(tmpdir(), 'ayvo-sites-'));
 try {
@@ -90,14 +91,19 @@ try {
   await assert.rejects(sites.deploy('beta', { ...beta, repo: 'org/neu' }));
   assert.equal(sites.get('beta').own.repo, 'org/beta', 'Update gescheitert: alte Version bleibt');
   assert.ok(existsSync(route));
-  fail = () => false;
+  // Neuer Server: Container fehlen und die Regel ist alt, die Verwaltung stellt beides her. Ist alles da, passiert nichts
+  await writeFile(route, 'alt'); calls.length = 0; fail = (c, a) => a[0] === 'inspect';
+  assert.equal((await sites.sync()).length, 2);
+  assert.ok((await readFile(route, 'utf8')).includes('handle @site_beta') && calls.some((c) => c.startsWith('docker run') && c.includes('ayvo-site-beta')), 'Container nach Umzug neu gebaut');
+  fail = () => false; calls.length = 0;
+  assert.deepEqual(await sites.sync(), []); assert.ok(calls.every((c) => c.startsWith('docker inspect')), 'nichts zu tun');
   await sites.release('beta');
   assert.ok(sites.get('beta').shared && !existsSync(route), 'zurück zum gemeinsamen Bot');
   await sites.add('neu', 'Neue Seite'); await sites.deploy('neu', beta);
   assert.ok(existsSync(join(tmp, 'sites', '_routes', 'site-neu.caddy')));
   await sites.release('neu'); assert.equal(sites.get('neu'), null, 'eigene Adresse entfernt');
   await sites.create('eins', 'In einem Schritt', beta);
-  assert.ok(sites.get('eins').own && (await readFile(join(tmp, 'sites', '_routes', 'site-eins.caddy'), 'utf8')).startsWith('eins.x.eu {\n\tencode zstd gzip\n\timport schutz\n'), 'Adresse, Container und Webserver-Regel in einem Schritt');
+  assert.ok(sites.get('eins').own && (await readFile(join(tmp, 'sites', '_routes', 'site-eins.caddy'), 'utf8')).startsWith('{$CADDY_SCHEME}eins.x.eu {\n\tencode zstd gzip\n\timport schutz\n'), 'Adresse, Container und Webserver-Regel in einem Schritt');
   await sites.release('eins');
   fail = (c, a) => c === 'docker' && a[0] === 'build'; await assert.rejects(sites.create('zwei', 'Bau scheitert', beta), /docker build/); fail = () => false;
   assert.ok(sites.get('zwei') && !sites.get('zwei').own && !existsSync(join(tmp, 'sites', '_routes', 'site-zwei.caddy')), 'Bau gescheitert: Adresse bleibt zum erneuten Versuch, nichts umgeleitet');
